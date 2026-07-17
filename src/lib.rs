@@ -4,6 +4,7 @@
 //! wasm-safe; L1 transport (abstraction + mock); L2 endpoints (client, server).
 
 pub mod auth;
+pub mod client;
 pub mod diagnostic;
 pub mod error;
 pub mod protocol;
