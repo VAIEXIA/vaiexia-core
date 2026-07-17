@@ -1,0 +1,1 @@
+//! vaiexia-core — the VAIEXIA ecosystem interaction contract and transport toolkit.
