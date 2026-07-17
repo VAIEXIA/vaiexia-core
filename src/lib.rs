@@ -7,5 +7,6 @@ pub mod auth;
 pub mod diagnostic;
 pub mod error;
 pub mod protocol;
+pub mod server;
 pub mod transport;
 pub mod version;
