@@ -17,6 +17,8 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 tracing = { version = "0.1", optional = true }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"], optional = true }
 axum = { version = "0.8", features = ["ws"], optional = true }
+axum-server = { version = "0.8", features = ["tls-rustls"], optional = true }
+rustls-pemfile = { version = "2", optional = true }
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "net"], optional = true }
 futures-util = { version = "0.3", optional = true }
 async-stream = { version = "0.3", optional = true }
@@ -33,6 +35,8 @@ tokio = { version = "1", features = ["full"] }
 tokio-stream = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 async-stream = "0.3"
+rcgen = "0.14"
+rustls = { version = "0.23", features = ["ring"] }
 
 [features]
 default = []
@@ -40,5 +44,6 @@ mock = []
 http = ["dep:reqwest", "dep:tokio"]
 ws = ["dep:tokio-tungstenite", "dep:tokio", "dep:futures-util", "dep:async-stream"]
 server-http = ["dep:axum", "dep:tokio", "dep:futures-util"]
+server-tls = ["server-http", "dep:axum-server", "dep:rustls-pemfile"]
 wasm = ["dep:gloo-net", "dep:wasm-bindgen-futures", "dep:gloo-timers", "dep:futures-util", "dep:async-stream"]
 tracing = ["dep:tracing"]

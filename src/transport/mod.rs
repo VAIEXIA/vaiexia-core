@@ -2,6 +2,7 @@ mod retry;
 mod state;
 mod stream;
 pub mod proxy;
+pub mod tls;
 
 #[cfg(any(feature = "http", feature = "ws", feature = "wasm"))]
 pub mod retry_layer;

@@ -9,3 +9,8 @@ pub use dispatch::Service;
 mod http;
 #[cfg(feature = "server-http")]
 pub use http::{serve, ServeHandle};
+
+#[cfg(feature = "server-tls")]
+mod tls;
+#[cfg(feature = "server-tls")]
+pub use tls::{serve_tls, TlsServeHandle, TlsServerConfig};
