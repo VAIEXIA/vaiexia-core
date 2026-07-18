@@ -97,6 +97,12 @@ pub async fn serve_tls(
     addr: &str,
     tls: TlsServerConfig,
 ) -> Result<TlsServeHandle> {
+    // The dependency tree can contain more than one rustls crypto provider
+    // (reqwest→ring, axum-server→aws-lc-rs), which disables auto-selection and
+    // would make building the server config fail at runtime. Install ring as the
+    // process default (idempotent; no-op if a provider is already installed).
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     let rustls_config = RustlsConfig::from_pem(tls.cert_pem, tls.key_pem)
         .await
         .map_err(|e| CoreError::Transport(format!("tls config: {e}")))?;
