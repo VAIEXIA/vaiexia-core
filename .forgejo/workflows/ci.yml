@@ -13,3 +13,5 @@ jobs:
       - run: cargo test --locked --features mock
       - run: cargo test --locked --features "http ws server-http"
       - run: cargo build --release --locked --features "http ws server-http"
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build --locked --target wasm32-unknown-unknown --features wasm

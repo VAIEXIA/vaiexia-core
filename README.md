@@ -151,9 +151,19 @@ let mut logs = WsTransport::connect(format!("ws://{}/ws", handle.addr())).await?
     .subscribe(&Topic::new("server.logs")).await?;
 ```
 
+### Wasm
+
+`HttpTransport` and `WsTransport` also build for `wasm32-unknown-unknown` under
+`--features wasm`, backed by the browser `fetch` and `WebSocket` APIs (via `gloo-net`)
+with the **same public API** — so the panel links core in the browser and writes
+target-agnostic code. Build it with:
+
+```sh
+cargo build --target wasm32-unknown-unknown --features wasm
+```
+
 The L1 trait surface (`Requester`, `Subscriber`, `Connection`) is stable, so a future
-custom TCP/QUIC transport — and the wasm/fetch backend — slot in without touching
-consumers. Wasm support arrives in a later release (Plan 3).
+custom TCP/QUIC transport slots in without touching consumers.
 
 ---
 
