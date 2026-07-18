@@ -34,7 +34,7 @@ impl Requester for HttpTransport {
 #[async_trait]
 impl Subscriber for HttpTransport {
     async fn subscribe(&self, _topic: &Topic) -> Result<EventStream> {
-        Err(CoreError::Transport("HttpTransport does not stream; use WsTransport".into()))
+        Err(CoreError::Transport(crate::transport::ERR_NO_STREAM.into()))
     }
 }
 

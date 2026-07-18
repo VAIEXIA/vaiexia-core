@@ -108,7 +108,7 @@ async fn ws_conn(socket: WebSocket, state: AppState) {
                         if let Ok(frame) = serde_json::from_str::<Frame>(txt.as_str()) {
                             match frame {
                                 Frame::Ping => {
-                                    let pong = serde_json::to_string(&Frame::Pong).unwrap();
+                                    let pong = crate::transport::frame_text(&Frame::Pong);
                                     let _ = write_tx.send(Message::Text(pong.into()));
                                 }
                                 Frame::Subscribe { topic } => {
@@ -118,7 +118,7 @@ async fn ws_conn(socket: WebSocket, state: AppState) {
                                         let handle = tokio::spawn(async move {
                                             while let Ok(ev) = rx.recv().await {
                                                 let frame = Frame::Event(ev);
-                                                let txt = serde_json::to_string(&frame).unwrap();
+                                                let txt = crate::transport::frame_text(&frame);
                                                 if wtx.send(Message::Text(txt.into())).is_err() {
                                                     break;
                                                 }

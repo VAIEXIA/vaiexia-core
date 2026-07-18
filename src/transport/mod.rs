@@ -58,6 +58,22 @@ pub trait Connection: MaybeSend + MaybeSync {
 pub trait Transport: Requester + Subscriber + Connection {}
 impl<T: Requester + Subscriber + Connection> Transport for T {}
 
+// ── Shared transport message constants ──────────────────────────────────────
+
+/// Error returned by `Subscriber::subscribe` when the transport is unary-only.
+pub const ERR_NO_STREAM: &str = "this transport does not stream; use WsTransport";
+
+/// Error returned by `Requester::request` when the transport is stream-only.
+pub const ERR_NO_UNARY: &str = "this transport has no unary RPC; use HttpTransport";
+
+/// Serialize a `Frame` to a JSON string.  Panics only on internal serde bugs
+/// (Frame is always serializable); callers should use this instead of inlining
+/// `serde_json::to_string(frame).unwrap()` everywhere.
+#[cfg(any(feature = "ws", feature = "server-http", feature = "wasm"))]
+pub(crate) fn frame_text(f: &frame::Frame) -> String {
+    serde_json::to_string(f).unwrap()
+}
+
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
 

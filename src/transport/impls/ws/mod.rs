@@ -125,7 +125,7 @@ async fn run_supervised(
         {
             let topics: Vec<Topic> = shared.active.lock().unwrap().iter().cloned().collect();
             for topic in topics {
-                let txt = serde_json::to_string(&Frame::Subscribe { topic }).unwrap();
+                let txt = crate::transport::frame_text(&Frame::Subscribe { topic });
                 if writer.send(Message::Text(txt.into())).await.is_err() {
                     break;
                 }
@@ -181,7 +181,7 @@ async fn pump(
             // ── outbound frame ────────────────────────────────────────────────
             out = outbound.recv() => match out {
                 Some(frame) => {
-                    let txt = serde_json::to_string(&frame).unwrap();
+                    let txt = crate::transport::frame_text(&frame);
                     if writer.send(Message::Text(txt.into())).await.is_err() {
                         return true; // socket broken
                     }
@@ -213,7 +213,7 @@ async fn pump(
                     // No Pong received in the liveness window — socket is stale.
                     return true;
                 }
-                let txt = serde_json::to_string(&Frame::Ping).unwrap();
+                let txt = crate::transport::frame_text(&Frame::Ping);
                 if writer.send(Message::Text(txt.into())).await.is_err() {
                     return true;
                 }
@@ -256,9 +256,7 @@ impl Subscriber for WsTransport {
 #[async_trait]
 impl Requester for WsTransport {
     async fn request(&self, _req: crate::protocol::Request) -> Result<crate::protocol::Response> {
-        Err(CoreError::Transport(
-            "WsTransport unary not implemented; use HttpTransport".into(),
-        ))
+        Err(CoreError::Transport(crate::transport::ERR_NO_UNARY.into()))
     }
 }
 

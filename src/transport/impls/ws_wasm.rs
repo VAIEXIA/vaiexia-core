@@ -121,7 +121,7 @@ async fn run_supervised(
         {
             let topics: Vec<Topic> = shared.active.borrow().iter().cloned().collect();
             for topic in topics {
-                let txt = serde_json::to_string(&Frame::Subscribe { topic }).unwrap();
+                let txt = crate::transport::frame_text(&Frame::Subscribe { topic });
                 if sink.send(Message::Text(txt)).await.is_err() {
                     // Socket already broken before we even started pumping.
                     attempt = attempt.saturating_add(1);
@@ -175,7 +175,7 @@ async fn pump(
         match future::select(out_rx.next(), stream.next()).await {
             // ── outbound frame ────────────────────────────────────────────────
             Either::Left((Some(frame), _)) => {
-                let txt = serde_json::to_string(&frame).unwrap();
+                let txt = crate::transport::frame_text(&frame);
                 if sink.send(Message::Text(txt)).await.is_err() {
                     return true; // socket broken
                 }
@@ -190,7 +190,7 @@ async fn pump(
                     Ok(Frame::Event(ev)) => dispatch(shared, ev),
                     Ok(Frame::Ping) => {
                         // Respond with Pong.
-                        let pong = serde_json::to_string(&Frame::Pong).unwrap();
+                        let pong = crate::transport::frame_text(&Frame::Pong);
                         let _ = sink.send(Message::Text(pong)).await;
                     }
                     Ok(_) | Err(_) => {} // Pong, Subscribe/Unsubscribe echoes, parse errors
@@ -257,9 +257,7 @@ impl Subscriber for WsTransport {
 #[async_trait::async_trait(?Send)]
 impl Requester for WsTransport {
     async fn request(&self, _req: crate::protocol::Request) -> Result<crate::protocol::Response> {
-        Err(CoreError::Transport(
-            "WsTransport unary not implemented; use HttpTransport".into(),
-        ))
+        Err(CoreError::Transport(crate::transport::ERR_NO_UNARY.into()))
     }
 }
 
