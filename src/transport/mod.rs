@@ -2,6 +2,11 @@ mod retry;
 mod state;
 mod stream;
 
+#[cfg(any(feature = "http", feature = "ws", feature = "wasm"))]
+pub mod retry_layer;
+#[cfg(any(feature = "http", feature = "ws", feature = "wasm"))]
+pub use retry_layer::Retrying;
+
 pub use retry::{BackoffPolicy, Idempotency};
 pub use state::ConnectionState;
 pub use stream::EventStream;

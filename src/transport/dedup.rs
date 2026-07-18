@@ -5,7 +5,7 @@
 //! wasm WS transport (futures mpsc → already a Stream) route their receiver
 //! through `dedup_by_seq` so the logic lives in exactly one place.
 
-use crate::error::{CoreError, Result};
+use crate::error::Result;
 use crate::protocol::{Event, Seq, Topic};
 use futures::Stream;
 
