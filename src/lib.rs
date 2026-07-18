@@ -20,11 +20,13 @@ pub mod prelude {
     pub use crate::auth::{
         Capability, Credentials, Scope, ScopeSet, StaticCredentials, Subject, SubjectId, Verifier,
     };
-    pub use crate::client::Client;
+    pub use crate::client::{
+        CallOptions, CancellationToken, Client, ClientBuilder, Interceptor, MetricsSink,
+    };
     pub use crate::diagnostic::{codes, Diagnostic, Severity};
     pub use crate::error::{CoreError, Result};
     pub use crate::protocol::{Captures, Event, Method, Outcome, Request, RequestId, Response, Seq, Topic, TopicPattern};
     pub use crate::server::Service;
-    pub use crate::transport::{ConnectionState, EventStream, Requester, Subscriber, Transport};
+    pub use crate::transport::{ConnectionState, EventStream, Requester, Subscriber, Transport, TypedEventStream};
     pub use crate::version::{compatibility, Compatibility, ProtoVersion};
 }

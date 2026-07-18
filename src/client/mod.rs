@@ -292,6 +292,65 @@ mod tests {
         assert!(matches!(err, CoreError::Cancelled), "expected Cancelled, got {err:?}");
     }
 
+    // ── subscribe_typed tests ─────────────────────────────────────────────────
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    struct PeerStatus { connected: bool }
+
+    #[tokio::test]
+    async fn subscribe_typed_deserializes_event_payload() {
+        use crate::protocol::{Event, Seq};
+        use futures::StreamExt;
+
+        let mock = MockTransport::new();
+        let topic = Topic::new("vpn.peer");
+        mock.push_events(vec![
+            Ok(Event {
+                topic: topic.clone(),
+                seq: Seq(1),
+                payload: serde_json::json!({ "connected": true }),
+            }),
+            Ok(Event {
+                topic: topic.clone(),
+                seq: Seq(2),
+                payload: serde_json::json!({ "connected": false }),
+            }),
+        ]);
+        let client = Client::builder().connect(mock);
+        let mut stream = client.subscribe_typed::<PeerStatus>(&topic).await.unwrap();
+
+        let first = stream.next().await.unwrap().unwrap();
+        assert_eq!(first, PeerStatus { connected: true });
+
+        let second = stream.next().await.unwrap().unwrap();
+        assert_eq!(second, PeerStatus { connected: false });
+    }
+
+    #[tokio::test]
+    async fn subscribe_typed_bad_payload_yields_serialize_error() {
+        use crate::protocol::{Event, Seq};
+        use futures::StreamExt;
+
+        let mock = MockTransport::new();
+        let topic = Topic::new("vpn.peer");
+        // Payload is wrong shape for PeerStatus (missing `connected` field actually
+        // deserializes to false by default in serde, so send a totally wrong type).
+        mock.push_events(vec![
+            Ok(Event {
+                topic: topic.clone(),
+                seq: Seq(1),
+                payload: serde_json::json!("not an object"),
+            }),
+        ]);
+        let client = Client::builder().connect(mock);
+        let mut stream = client.subscribe_typed::<PeerStatus>(&topic).await.unwrap();
+        let item = stream.next().await.unwrap();
+        assert!(
+            matches!(item, Err(CoreError::Serialize(_))),
+            "expected Serialize error for bad payload, got {item:?}"
+        );
+    }
+
     // ── MetricsSink tests ─────────────────────────────────────────────────────
 
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
