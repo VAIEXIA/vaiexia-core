@@ -156,7 +156,7 @@ async fn ws_conn(socket: WebSocket, state: AppState, cap: Option<Capability>) {
                                     let pong = crate::transport::frame_text(&Frame::Pong);
                                     let _ = write_tx.send(Message::Text(pong.into()));
                                 }
-                                Frame::Subscribe { topic } => {
+                                Frame::Subscribe { topic, .. } => {
                                     // Verify the connect-time capability is allowed to
                                     // subscribe to this topic BEFORE wiring the source.
                                     match state.svc.verify_topic(cap.as_ref(), &topic) {

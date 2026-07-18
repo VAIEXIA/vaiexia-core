@@ -10,7 +10,15 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Frame {
     /// client → server: start receiving events for a topic.
-    Subscribe { topic: Topic },
+    ///
+    /// The optional `filter` carries an arbitrary JSON value that the server MAY
+    /// use to narrow which events are forwarded (semantics are server-defined).
+    /// Old peers that omit the field are handled transparently via `#[serde(default)]`.
+    Subscribe {
+        topic: Topic,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<serde_json::Value>,
+    },
     /// client → server: stop receiving events for a topic.
     Unsubscribe { topic: Topic },
     /// server → client: an event on a subscribed topic.
@@ -30,10 +38,39 @@ mod tests {
 
     #[test]
     fn subscribe_frame_roundtrips() {
-        let f = Frame::Subscribe { topic: Topic::new("server.logs") };
+        let f = Frame::Subscribe { topic: Topic::new("server.logs"), filter: None };
         let s = serde_json::to_string(&f).unwrap();
         let back: Frame = serde_json::from_str(&s).unwrap();
         assert!(matches!(back, Frame::Subscribe { .. }));
+    }
+
+    #[test]
+    fn subscribe_with_filter_roundtrips() {
+        let filter = serde_json::json!({"severity": "error"});
+        let f = Frame::Subscribe { topic: Topic::new("server.logs"), filter: Some(filter.clone()) };
+        let s = serde_json::to_string(&f).unwrap();
+        let back: Frame = serde_json::from_str(&s).unwrap();
+        match back {
+            Frame::Subscribe { topic, filter: Some(got_filter) } => {
+                assert_eq!(topic.as_str(), "server.logs");
+                assert_eq!(got_filter, filter);
+            }
+            other => panic!("expected Subscribe with filter, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn subscribe_without_filter_parses_from_old_wire_format() {
+        // Simulate an older peer that omits the `filter` field entirely.
+        let json = r#"{"kind":"subscribe","topic":"server.logs"}"#;
+        let back: Frame = serde_json::from_str(json).unwrap();
+        match back {
+            Frame::Subscribe { topic, filter } => {
+                assert_eq!(topic.as_str(), "server.logs");
+                assert!(filter.is_none(), "old wire format should deserialise to None filter");
+            }
+            other => panic!("expected Subscribe, got {:?}", other),
+        }
     }
 
     #[test]

@@ -121,7 +121,7 @@ async fn run_supervised(
         {
             let topics: Vec<Topic> = shared.active.borrow().iter().cloned().collect();
             for topic in topics {
-                let txt = crate::transport::frame_text(&Frame::Subscribe { topic });
+                let txt = crate::transport::frame_text(&Frame::Subscribe { topic, filter: None });
                 if sink.send(Message::Text(txt)).await.is_err() {
                     // Socket already broken before we even started pumping.
                     attempt = attempt.saturating_add(1);
@@ -231,7 +231,7 @@ impl Subscriber for WsTransport {
 
         self.shared
             .out_tx
-            .unbounded_send(Frame::Subscribe { topic: topic.clone() })
+            .unbounded_send(Frame::Subscribe { topic: topic.clone(), filter: None })
             .map_err(|_| CoreError::Disconnected)?;
 
         let (tx, rx) = mpsc::unbounded::<Event>();

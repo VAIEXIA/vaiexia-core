@@ -125,7 +125,7 @@ async fn run_supervised(
         {
             let topics: Vec<Topic> = shared.active.lock().unwrap().iter().cloned().collect();
             for topic in topics {
-                let txt = crate::transport::frame_text(&Frame::Subscribe { topic });
+                let txt = crate::transport::frame_text(&Frame::Subscribe { topic, filter: None });
                 if writer.send(Message::Text(txt.into())).await.is_err() {
                     break;
                 }
@@ -234,7 +234,7 @@ impl Subscriber for WsTransport {
         self.shared.active.lock().unwrap().insert(topic.clone());
 
         self.tx
-            .send(Frame::Subscribe { topic: topic.clone() })
+            .send(Frame::Subscribe { topic: topic.clone(), filter: None })
             .map_err(|_| CoreError::Disconnected)?;
 
         let mut rx = self.shared.events.subscribe();

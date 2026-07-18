@@ -60,7 +60,7 @@ async fn denied_topic_sends_subscribe_error_and_no_events() {
     ).await.unwrap();
 
     // Send a Subscribe frame.
-    let subscribe_frame = Frame::Subscribe { topic: topic.clone() };
+    let subscribe_frame = Frame::Subscribe { topic: topic.clone(), filter: None };
     let txt = serde_json::to_string(&subscribe_frame).unwrap();
     ws.send(Message::Text(txt.into())).await.unwrap();
 
