@@ -61,7 +61,7 @@ impl<T: Requester + Subscriber + Connection> Transport for T {}
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
 
-#[cfg(any(feature = "ws", feature = "server-http"))]
+#[cfg(any(feature = "ws", feature = "server-http", feature = "wasm"))]
 pub mod frame;
 
 #[cfg(any(feature = "http", feature = "ws", feature = "wasm"))]
