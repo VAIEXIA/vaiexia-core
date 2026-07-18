@@ -3,6 +3,9 @@
 //! Layers: L0 foundation (protocol, version, diagnostic, error, auth) — pure and
 //! wasm-safe; L1 transport (abstraction + mock); L2 endpoints (client, server).
 
+#[macro_use]
+mod macros;
+
 pub mod auth;
 pub mod client;
 pub mod diagnostic;
