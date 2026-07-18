@@ -18,6 +18,7 @@ tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"], 
 axum = { version = "0.8", features = ["ws"], optional = true }
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "net"], optional = true }
 futures-util = { version = "0.3", optional = true }
+async-stream = { version = "0.3", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
@@ -28,5 +29,5 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 default = []
 mock = []
 http = ["dep:reqwest", "dep:tokio"]
-ws = ["dep:tokio-tungstenite", "dep:tokio", "dep:futures-util"]
-server-http = ["dep:axum", "dep:tokio"]
+ws = ["dep:tokio-tungstenite", "dep:tokio", "dep:futures-util", "dep:async-stream"]
+server-http = ["dep:axum", "dep:tokio", "dep:futures-util"]

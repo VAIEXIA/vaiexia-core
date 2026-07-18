@@ -5,15 +5,25 @@ use crate::server::registry::Registry;
 use crate::version::{compatibility, Compatibility, ProtoVersion};
 use std::sync::Arc;
 
+#[cfg(any(feature = "server-http", feature = "ws"))]
+use crate::server::registry::events::EventRegistry;
+
 /// A transport-agnostic request handler built from registered methods.
 pub struct Service {
     pub(crate) registry: Registry,
     pub(crate) verifier: Arc<dyn Verifier>,
+    #[cfg(any(feature = "server-http", feature = "ws"))]
+    pub(crate) events: std::sync::Arc<std::sync::Mutex<EventRegistry>>,
 }
 
 impl Service {
     pub fn builder() -> crate::server::builder::ServiceBuilder {
         crate::server::builder::ServiceBuilder::new()
+    }
+
+    #[cfg(any(feature = "server-http", feature = "ws"))]
+    pub fn event_source(&self, topic: &crate::protocol::Topic) -> Option<crate::server::registry::events::EventSource> {
+        self.events.lock().unwrap().get(topic)
     }
 
     /// Handle a request using this build's CURRENT server version.

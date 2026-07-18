@@ -28,3 +28,24 @@ impl Registry {
         self.handlers.get(method).cloned()
     }
 }
+
+#[cfg(any(feature = "server-http", feature = "ws"))]
+pub mod events {
+    use tokio::sync::broadcast;
+
+    pub type EventSource = broadcast::Sender<crate::protocol::Event>;
+
+    #[derive(Default)]
+    pub struct EventRegistry {
+        sources: std::collections::HashMap<crate::protocol::Topic, EventSource>,
+    }
+
+    impl EventRegistry {
+        pub fn source(&mut self, topic: crate::protocol::Topic) -> EventSource {
+            self.sources.entry(topic).or_insert_with(|| broadcast::channel(256).0).clone()
+        }
+        pub fn get(&self, topic: &crate::protocol::Topic) -> Option<EventSource> {
+            self.sources.get(topic).cloned()
+        }
+    }
+}

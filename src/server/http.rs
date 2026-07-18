@@ -9,9 +9,10 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 /// A running server: its bound address + a shutdown trigger.
 pub struct ServeHandle {
@@ -68,21 +69,54 @@ async fn ws_upgrade(
     ws.on_upgrade(move |socket| ws_conn(socket, svc))
 }
 
-/// Minimal WS loop: echoes Ping→Pong and accepts Subscribe/Unsubscribe frames.
-/// Event fan-out from registered event sources arrives in a later task; this
-/// task establishes the socket + frame handling so `WsTransport` can connect.
-async fn ws_conn(mut socket: WebSocket, _svc: Arc<Service>) {
-    while let Some(Ok(msg)) = socket.recv().await {
+/// WS loop: echoes Ping→Pong, wires Subscribe frames to registered event sources,
+/// and forwards broadcast events to the client.
+async fn ws_conn(socket: WebSocket, svc: Arc<Service>) {
+    let (mut sink, mut stream) = socket.split();
+
+    // Channel used by subscription forwarder tasks to write to the shared sink.
+    let (write_tx, mut write_rx) = mpsc::unbounded_channel::<Message>();
+
+    // Dedicated writer task — owns the sink so multiple tasks can send.
+    tokio::spawn(async move {
+        while let Some(msg) = write_rx.recv().await {
+            if sink.send(msg).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut sub_handles: Vec<tokio::task::JoinHandle<()>> = Vec::new();
+
+    while let Some(Ok(msg)) = stream.next().await {
         match msg {
             Message::Text(txt) => {
                 if let Ok(frame) = serde_json::from_str::<Frame>(txt.as_str()) {
                     match frame {
                         Frame::Ping => {
                             let pong = serde_json::to_string(&Frame::Pong).unwrap();
-                            let _ = socket.send(Message::Text(pong.into())).await;
+                            let _ = write_tx.send(Message::Text(pong.into()));
                         }
-                        Frame::Subscribe { .. } | Frame::Unsubscribe { .. } => {
-                            // accepted; events wired in a later task
+                        Frame::Subscribe { topic } => {
+                            if let Some(source) = svc.event_source(&topic) {
+                                let mut rx = source.subscribe();
+                                let wtx = write_tx.clone();
+                                let handle = tokio::spawn(async move {
+                                    while let Ok(ev) = rx.recv().await {
+                                        let frame = Frame::Event(ev);
+                                        let txt = serde_json::to_string(&frame).unwrap();
+                                        if wtx.send(Message::Text(txt.into())).is_err() {
+                                            break;
+                                        }
+                                    }
+                                });
+                                sub_handles.push(handle);
+                            }
+                        }
+                        Frame::Unsubscribe { .. } => {
+                            for h in sub_handles.drain(..) {
+                                h.abort();
+                            }
                         }
                         _ => {}
                     }
@@ -91,5 +125,10 @@ async fn ws_conn(mut socket: WebSocket, _svc: Arc<Service>) {
             Message::Close(_) => break,
             _ => {}
         }
+    }
+
+    // Cleanup subscription tasks on disconnect.
+    for h in sub_handles {
+        h.abort();
     }
 }
