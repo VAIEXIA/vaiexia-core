@@ -25,7 +25,7 @@ pub mod prelude {
     };
     pub use crate::diagnostic::{codes, Diagnostic, Severity};
     pub use crate::error::{CoreError, Result};
-    pub use crate::protocol::{Captures, Event, Method, Outcome, Request, RequestId, Response, Seq, Topic, TopicPattern};
+    pub use crate::protocol::{Captures, Event, Method, Outcome, Request, RequestId, Response, Seq, ServerHello, Topic, TopicPattern};
     pub use crate::server::Service;
     pub use crate::transport::{ConnectionState, EventStream, Requester, Subscriber, Transport, TypedEventStream};
     pub use crate::version::{compatibility, Compatibility, ProtoVersion};

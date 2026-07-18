@@ -3,7 +3,7 @@
 
 use crate::auth::Capability;
 use crate::diagnostic::{codes, Diagnostic};
-use crate::protocol::{Request, Response};
+use crate::protocol::{Request, Response, ServerHello};
 use crate::server::Service;
 use crate::transport::frame::Frame;
 use crate::version::ProtoVersion;
@@ -57,6 +57,7 @@ pub async fn serve(service: Arc<Service>, addr: &str) -> crate::error::Result<Se
         .route("/rpc", post(rpc))
         .route("/ws", get(ws_upgrade))
         .route("/health", get(health))
+        .route("/hello", get(hello_handler))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(addr)
@@ -91,6 +92,23 @@ struct HealthBody {
 
 async fn health() -> Json<HealthBody> {
     Json(HealthBody { status: "ok", version: ProtoVersion::CURRENT })
+}
+
+/// Features advertised by this build.
+pub const HELLO_FEATURES: &[&str] = &[
+    "typed-events",
+    "cancellation",
+    "topic-filter",
+    "interceptors",
+    "metrics",
+    "capability-refresh",
+];
+
+async fn hello_handler() -> Json<ServerHello> {
+    Json(ServerHello {
+        server_version: ProtoVersion::CURRENT,
+        features: HELLO_FEATURES.iter().map(|s| s.to_string()).collect(),
+    })
 }
 
 /// Query parameters recognised on the `/ws` upgrade request.

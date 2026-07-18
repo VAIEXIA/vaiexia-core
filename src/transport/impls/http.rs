@@ -2,7 +2,7 @@
 //! (Subscriptions require a WebSocket — use `WsTransport`.)
 
 use crate::error::{CoreError, Result};
-use crate::protocol::{Request, Response, Topic};
+use crate::protocol::{Request, Response, ServerHello, Topic};
 use crate::transport::{ConnectionState, Connection, EventStream, Requester, Subscriber};
 use async_trait::async_trait;
 use std::time::Duration;
@@ -85,6 +85,22 @@ impl HttpTransport {
             .await
             .map_err(|e| if e.is_timeout() { CoreError::Timeout } else { CoreError::Transport(e.to_string()) })?;
         Ok(resp.status().is_success())
+    }
+
+    /// GET `{base}/hello`. Returns the server's [`ServerHello`] (version + features).
+    pub async fn hello(&self) -> Result<ServerHello> {
+        let url = format!("{}/hello", self.base.trim_end_matches('/'));
+        #[cfg(feature = "tracing")]
+        tracing::debug!(%url, "hello");
+        let resp = self.client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| if e.is_timeout() { CoreError::Timeout } else { CoreError::Transport(e.to_string()) })?;
+        if !resp.status().is_success() {
+            return Err(CoreError::Transport(format!("hello: http {}", resp.status())));
+        }
+        resp.json::<ServerHello>().await.map_err(|e| CoreError::Serialize(e.to_string()))
     }
 }
 
