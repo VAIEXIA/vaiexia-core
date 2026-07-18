@@ -292,6 +292,88 @@ mod tests {
         assert!(matches!(err, CoreError::Cancelled), "expected Cancelled, got {err:?}");
     }
 
+    // ── Interceptor chain tests ───────────────────────────────────────────────
+
+    struct ShortCircuitInterceptor;
+
+    #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+    #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+    impl interceptor::Interceptor for ShortCircuitInterceptor {
+        async fn around(
+            &self,
+            req: crate::protocol::Request,
+            _next: interceptor::Next<'_>,
+        ) -> Result<Response> {
+            Ok(Response {
+                id: req.id.clone(),
+                server_version: ProtoVersion::CURRENT,
+                outcome: Outcome::Ok(serde_json::json!("intercepted")),
+                diagnostics: vec![],
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn short_circuit_interceptor_bypasses_transport() {
+        let mock = MockTransport::new();
+        // No handler — hitting transport returns error; interceptor should prevent this.
+        let client = Client::builder()
+            .interceptor(Arc::new(ShortCircuitInterceptor))
+            .connect(mock);
+        let resp = client
+            .call(
+                Method::new("test.method").unwrap(),
+                serde_json::Value::Null,
+            )
+            .await
+            .unwrap();
+        assert!(
+            matches!(&resp.outcome, Outcome::Ok(v) if *v == serde_json::json!("intercepted")),
+            "expected intercepted response"
+        );
+    }
+
+    struct PassThroughInterceptor;
+
+    #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+    #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+    impl interceptor::Interceptor for PassThroughInterceptor {
+        async fn around(
+            &self,
+            req: crate::protocol::Request,
+            next: interceptor::Next<'_>,
+        ) -> Result<Response> {
+            next.call(req).await
+        }
+    }
+
+    #[tokio::test]
+    async fn passthrough_interceptor_reaches_transport() {
+        let mock = MockTransport::new();
+        mock.on_request(|r| {
+            Ok(Response {
+                id: r.id.clone(),
+                server_version: ProtoVersion::CURRENT,
+                outcome: Outcome::Ok(serde_json::json!("from_transport")),
+                diagnostics: vec![],
+            })
+        });
+        let client = Client::builder()
+            .interceptor(Arc::new(PassThroughInterceptor))
+            .connect(mock);
+        let resp = client
+            .call(
+                Method::new("test.method").unwrap(),
+                serde_json::Value::Null,
+            )
+            .await
+            .unwrap();
+        assert!(
+            matches!(&resp.outcome, Outcome::Ok(v) if *v == serde_json::json!("from_transport")),
+            "expected transport response through passthrough interceptor"
+        );
+    }
+
     // Timeout test only runs when tokio-enabled features are present (the timeout
     // implementation uses `tokio::time::timeout` which requires the tokio runtime).
     #[cfg(any(feature = "http", feature = "ws", feature = "server-http"))]
