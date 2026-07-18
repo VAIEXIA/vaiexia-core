@@ -237,23 +237,19 @@ impl Subscriber for WsTransport {
         let (tx, rx) = mpsc::unbounded::<Event>();
         self.shared.subs.borrow_mut().push((topic.clone(), tx));
 
-        let want = topic.clone();
-        // Wrap the raw mpsc receiver in a dedup stream (only yield strictly-newer seqs).
-        let stream = async_stream::stream! {
+        // The mpsc receiver is already a Stream<Item = Event>; map it to
+        // Stream<Item = Result<Event>> (channel close → Disconnected) and run
+        // it through dedup_by_seq which filters to `topic` and drops older seqs.
+        let raw = async_stream::stream! {
             let mut rx = rx;
-            let mut last_seq: Option<crate::protocol::Seq> = None;
             while let Some(ev) = rx.next().await {
-                if ev.topic == want {
-                    if last_seq.is_none_or(|ls| ev.seq > ls) {
-                        last_seq = Some(ev.seq);
-                        yield Ok(ev);
-                    }
-                }
+                yield Ok(ev);
             }
             // Channel closed (transport dropped or subscriber removed).
             yield Err(CoreError::Disconnected);
         };
 
+        let stream = crate::transport::dedup::dedup_by_seq(raw, topic.clone());
         Ok(Box::pin(stream))
     }
 }

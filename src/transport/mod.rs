@@ -66,3 +66,7 @@ pub mod frame;
 
 #[cfg(any(feature = "http", feature = "ws", feature = "wasm"))]
 pub mod impls;
+
+/// Sequence-dedup stream adapter (used by WS transports; unit-tested directly).
+#[cfg(any(test, feature = "ws", feature = "wasm"))]
+pub mod dedup;

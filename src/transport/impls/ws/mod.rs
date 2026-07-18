@@ -236,25 +236,19 @@ impl Subscriber for WsTransport {
             .map_err(|_| CoreError::Disconnected)?;
 
         let mut rx = self.shared.events.subscribe();
-        let want = topic.clone();
-        let stream = async_stream::stream! {
-            // Dedup / ordering: reconnect + at-least-once delivery can replay an
-            // event, so only surface strictly-newer sequence numbers per topic.
-            let mut last_seq: Option<crate::protocol::Seq> = None;
+        // Adapt the tokio broadcast receiver into a Stream<Item = Result<Event>>,
+        // ignoring Lagged (overrun) errors (treat them as gaps, not fatal).
+        let raw = async_stream::stream! {
             loop {
                 match rx.recv().await {
-                    Ok(ev) if ev.topic == want => {
-                        if last_seq.is_none_or(|ls| ev.seq > ls) {
-                            last_seq = Some(ev.seq);
-                            yield Ok(ev);
-                        }
-                    }
-                    Ok(_) => continue,
+                    Ok(ev) => yield Ok(ev),
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(_) => { yield Err(CoreError::Disconnected); break; }
                 }
             }
         };
+        // dedup_by_seq filters to `topic` and drops out-of-order / duplicate seqs.
+        let stream = crate::transport::dedup::dedup_by_seq(raw, topic.clone());
         Ok(Box::pin(stream))
     }
 }
