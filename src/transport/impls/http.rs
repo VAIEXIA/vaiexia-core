@@ -5,16 +5,74 @@ use crate::error::{CoreError, Result};
 use crate::protocol::{Request, Response, Topic};
 use crate::transport::{ConnectionState, Connection, EventStream, Requester, Subscriber};
 use async_trait::async_trait;
+use std::time::Duration;
+
+// ── Builder ─────────────────────────────────────────────────────────────────
+
+/// Builder for [`HttpTransport`].
+pub struct HttpTransportBuilder {
+    base: String,
+    timeout: Option<Duration>,
+    proxy: Option<String>,
+}
+
+impl HttpTransportBuilder {
+    pub fn base(mut self, base: impl Into<String>) -> Self {
+        self.base = base.into();
+        self
+    }
+
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    pub fn proxy(mut self, proxy: impl Into<String>) -> Self {
+        self.proxy = Some(proxy.into());
+        self
+    }
+
+    /// Build the transport, configuring a `reqwest::Client` with the requested
+    /// timeout and proxy.
+    pub fn build(self) -> Result<HttpTransport> {
+        let mut cb = reqwest::Client::builder();
+        if let Some(t) = self.timeout {
+            cb = cb.timeout(t);
+        }
+        if let Some(url) = self.proxy {
+            let p = reqwest::Proxy::all(&url)
+                .map_err(|e| CoreError::Transport(format!("proxy: {e}")))?;
+            cb = cb.proxy(p);
+        }
+        let client = cb
+            .build()
+            .map_err(|e| CoreError::Transport(format!("client build: {e}")))?;
+        Ok(HttpTransport { base: self.base, client })
+    }
+}
+
+// ── Transport ────────────────────────────────────────────────────────────────
 
 pub struct HttpTransport {
-    base: String,
-    client: reqwest::Client,
+    pub(crate) base: String,
+    pub(crate) client: reqwest::Client,
 }
 
 impl HttpTransport {
-    /// `base` is the server origin, e.g. `http://127.0.0.1:8080`.
+    /// Start a new builder.
+    pub fn builder() -> HttpTransportBuilder {
+        HttpTransportBuilder { base: String::new(), timeout: None, proxy: None }
+    }
+
+    /// Shortcut: `builder().base(base).build()`.
+    ///
+    /// # Panics
+    /// Never panics — the builder with no proxy/timeout always succeeds.
     pub fn new(base: impl Into<String>) -> Self {
-        Self { base: base.into(), client: reqwest::Client::new() }
+        Self::builder()
+            .base(base)
+            .build()
+            .expect("HttpTransport::new: client build should never fail without proxy/timeout")
     }
 }
 

@@ -5,13 +5,63 @@
 use crate::error::{CoreError, Result};
 use crate::protocol::{Request, Response, Topic};
 use crate::transport::{Connection, ConnectionState, EventStream, Requester, Subscriber};
+use std::time::Duration;
+
+// ── Builder ─────────────────────────────────────────────────────────────────
+
+/// Builder for [`HttpTransport`] (wasm32 target).
+///
+/// `timeout` and `proxy` are accepted for API parity with the native builder
+/// but are **ignored at runtime** — the browser controls both via its own
+/// fetch/proxy infrastructure.
+pub struct HttpTransportBuilder {
+    base: String,
+    /// Stored but ignored on wasm — the browser fetch API controls timeouts.
+    #[allow(dead_code)]
+    timeout: Option<Duration>,
+    /// Stored but ignored on wasm — the browser controls proxy configuration.
+    #[allow(dead_code)]
+    proxy: Option<String>,
+}
+
+impl HttpTransportBuilder {
+    pub fn base(mut self, base: impl Into<String>) -> Self {
+        self.base = base.into();
+        self
+    }
+
+    /// Accepted for API parity with the native builder; ignored on wasm
+    /// (the browser controls request timeouts via AbortController / fetch options).
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    /// Accepted for API parity with the native builder; ignored on wasm
+    /// (the browser routes requests through its own proxy settings).
+    pub fn proxy(mut self, proxy: impl Into<String>) -> Self {
+        self.proxy = Some(proxy.into());
+        self
+    }
+
+    pub fn build(self) -> Result<HttpTransport> {
+        Ok(HttpTransport { base: self.base })
+    }
+}
+
+// ── Transport ────────────────────────────────────────────────────────────────
 
 pub struct HttpTransport {
-    base: String,
+    pub(crate) base: String,
 }
 
 impl HttpTransport {
-    /// `base` is the server origin, e.g. `http://127.0.0.1:8080`.
+    /// Start a new builder.
+    pub fn builder() -> HttpTransportBuilder {
+        HttpTransportBuilder { base: String::new(), timeout: None, proxy: None }
+    }
+
+    /// Shortcut: `builder().base(base).build()`.
     pub fn new(base: impl Into<String>) -> Self {
         Self { base: base.into() }
     }
