@@ -292,6 +292,69 @@ mod tests {
         assert!(matches!(err, CoreError::Cancelled), "expected Cancelled, got {err:?}");
     }
 
+    // ── MetricsSink tests ─────────────────────────────────────────────────────
+
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+    struct CountingSink {
+        calls: AtomicU32,
+        last_ok: AtomicBool,
+    }
+
+    impl CountingSink {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                calls: AtomicU32::new(0),
+                last_ok: AtomicBool::new(false),
+            })
+        }
+    }
+
+    impl metrics::MetricsSink for CountingSink {
+        fn on_request(&self, _method: &Method, ok: bool, _latency: std::time::Duration) {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            self.last_ok.store(ok, Ordering::Relaxed);
+        }
+    }
+
+    #[tokio::test]
+    async fn metrics_sink_observes_successful_call() {
+        let mock = MockTransport::new();
+        mock.on_request(|r| {
+            Ok(Response {
+                id: r.id.clone(),
+                server_version: ProtoVersion::CURRENT,
+                outcome: Outcome::Ok(serde_json::json!("ok")),
+                diagnostics: vec![],
+            })
+        });
+        let sink = CountingSink::new();
+        let client = Client::builder()
+            .metrics(sink.clone())
+            .connect(mock);
+        client
+            .call(Method::new("server.ping").unwrap(), serde_json::Value::Null)
+            .await
+            .unwrap();
+        assert_eq!(sink.calls.load(Ordering::Relaxed), 1, "sink should have seen one call");
+        assert!(sink.last_ok.load(Ordering::Relaxed), "call should have been marked ok");
+    }
+
+    #[tokio::test]
+    async fn metrics_sink_observes_failed_call() {
+        let mock = MockTransport::new();
+        mock.fail_next(CoreError::Disconnected);
+        let sink = CountingSink::new();
+        let client = Client::builder()
+            .metrics(sink.clone())
+            .connect(mock);
+        let _ = client
+            .call(Method::new("server.ping").unwrap(), serde_json::Value::Null)
+            .await;
+        assert_eq!(sink.calls.load(Ordering::Relaxed), 1, "sink should have seen one call");
+        assert!(!sink.last_ok.load(Ordering::Relaxed), "call should have been marked not-ok");
+    }
+
     // ── Interceptor chain tests ───────────────────────────────────────────────
 
     struct ShortCircuitInterceptor;
