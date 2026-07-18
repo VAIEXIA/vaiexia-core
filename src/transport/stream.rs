@@ -12,3 +12,10 @@ use std::pin::Pin;
 pub type EventStream = Pin<Box<dyn Stream<Item = Result<Event>> + Send>>;
 #[cfg(target_arch = "wasm32")]
 pub type EventStream = Pin<Box<dyn Stream<Item = Result<Event>>>>;
+
+/// A typed variant of [`EventStream`] where each item is already deserialized
+/// into `E`. Produced by [`Client::subscribe_typed`].
+#[cfg(not(target_arch = "wasm32"))]
+pub type TypedEventStream<E> = Pin<Box<dyn Stream<Item = Result<E>> + Send>>;
+#[cfg(target_arch = "wasm32")]
+pub type TypedEventStream<E> = Pin<Box<dyn Stream<Item = Result<E>>>>;

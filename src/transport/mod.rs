@@ -9,7 +9,7 @@ pub use retry_layer::Retrying;
 
 pub use retry::{BackoffPolicy, Idempotency};
 pub use state::ConnectionState;
-pub use stream::EventStream;
+pub use stream::{EventStream, TypedEventStream};
 
 use crate::error::Result;
 use crate::protocol::{Request, Response, Topic};

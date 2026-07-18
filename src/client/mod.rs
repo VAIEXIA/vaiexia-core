@@ -1,5 +1,14 @@
 mod builder;
+pub mod cancel;
+pub mod call_opts;
+pub mod interceptor;
+pub mod metrics;
+
 pub use builder::ClientBuilder;
+pub use cancel::CancellationToken;
+pub use call_opts::CallOptions;
+pub use interceptor::Interceptor;
+pub use metrics::MetricsSink;
 
 use crate::auth::Credentials;
 use crate::error::{CoreError, Result};
@@ -17,6 +26,8 @@ impl<T: Requester + Subscriber + Connection> ClientTransport for T {}
 pub struct Client {
     pub(crate) transport: Arc<dyn ClientTransport>,
     pub(crate) credentials: Option<Arc<dyn Credentials>>,
+    pub(crate) interceptors: Vec<Arc<dyn Interceptor>>,
+    pub(crate) metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 impl Client {
@@ -26,6 +37,26 @@ impl Client {
 
     /// Send a unary request. Returns the full `Response` (including diagnostics).
     pub async fn call(&self, method: Method, params: serde_json::Value) -> Result<Response> {
+        self.call_with(method, params, CallOptions::default()).await
+    }
+
+    /// Send a unary request with [`CallOptions`] (timeout + cancellation).
+    ///
+    /// - If `opts.cancel` is already cancelled → `CoreError::Cancelled`.
+    /// - If `opts.timeout` elapses before the transport responds → `CoreError::Timeout`.
+    pub async fn call_with(
+        &self,
+        method: Method,
+        params: serde_json::Value,
+        opts: CallOptions,
+    ) -> Result<Response> {
+        // Fast-path: already cancelled.
+        if let Some(ref token) = opts.cancel {
+            if token.is_cancelled() {
+                return Err(CoreError::Cancelled);
+            }
+        }
+
         let capability = match &self.credentials {
             Some(c) => Some(c.capability().await?),
             None => None,
@@ -33,11 +64,91 @@ impl Client {
         let req = Request {
             id: RequestId::new(),
             version: ProtoVersion::CURRENT,
-            method,
+            method: method.clone(),
             params,
             capability,
         };
-        self.transport.request(req).await
+
+        // Measure latency for MetricsSink.
+        // Native with tokio: use std::time::Instant. Wasm: use Duration::ZERO.
+        #[cfg(not(target_arch = "wasm32"))]
+        let start = std::time::Instant::now();
+
+        let result = self.run_chain_timed(req, opts).await;
+
+        // Report to MetricsSink if one is configured.
+        if let Some(ref sink) = self.metrics {
+            #[cfg(not(target_arch = "wasm32"))]
+            let latency = start.elapsed();
+            #[cfg(target_arch = "wasm32")]
+            let latency = std::time::Duration::ZERO;
+            sink.on_request(&method, result.is_ok(), latency);
+        }
+
+        result
+    }
+
+    async fn run_chain_timed(
+        &self,
+        req: Request,
+        opts: CallOptions,
+    ) -> Result<Response> {
+        let cancel = opts.cancel.clone();
+        let chain_fut = self.run_chain(req, cancel);
+
+        // Native with tokio: use tokio::time::timeout.
+        #[cfg(all(
+            not(target_arch = "wasm32"),
+            any(feature = "http", feature = "ws", feature = "server-http")
+        ))]
+        {
+            if let Some(duration) = opts.timeout {
+                return tokio::time::timeout(duration, chain_fut)
+                    .await
+                    .map_err(|_| CoreError::Timeout)?;
+            }
+        }
+        // wasm: race with gloo_timers.
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(duration) = opts.timeout {
+                use futures::future::FutureExt;
+                let timeout_fut = gloo_timers::future::TimeoutFuture::new(
+                    duration.as_millis() as u32,
+                );
+                futures::select! {
+                    res = chain_fut.fuse() => return res,
+                    _ = timeout_fut.fuse() => return Err(CoreError::Timeout),
+                }
+            }
+        }
+
+        chain_fut.await
+    }
+
+    /// Run the interceptor chain (then fall through to transport).
+    async fn run_chain(
+        &self,
+        req: Request,
+        cancel: Option<CancellationToken>,
+    ) -> Result<Response> {
+        // Check cancel just before dispatching.
+        if let Some(ref token) = cancel {
+            if token.is_cancelled() {
+                return Err(CoreError::Cancelled);
+            }
+        }
+
+        if self.interceptors.is_empty() {
+            return self.transport.request(req).await;
+        }
+
+        let next = interceptor::Next {
+            interceptors: &self.interceptors,
+            index: 0,
+            transport: &*self.transport,
+        };
+        next.call(req).await
     }
 
     /// Send a unary request and deserialize the `Ok` payload into `R`.
@@ -64,6 +175,24 @@ impl Client {
     /// Subscribe to a server topic.
     pub async fn subscribe(&self, topic: &Topic) -> Result<EventStream> {
         self.transport.subscribe(topic).await
+    }
+
+    /// Subscribe and deserialize each event payload into `E`.
+    ///
+    /// Deserialization errors surface as `CoreError::Serialize` stream items
+    /// rather than terminating the stream.
+    pub async fn subscribe_typed<E: serde::de::DeserializeOwned + 'static>(
+        &self,
+        topic: &Topic,
+    ) -> Result<crate::transport::TypedEventStream<E>> {
+        use futures::StreamExt;
+        let raw = self.subscribe(topic).await?;
+        let typed = raw.map(|item| match item {
+            Err(e) => Err(e),
+            Ok(ev) => serde_json::from_value::<E>(ev.payload)
+                .map_err(|e| CoreError::Serialize(e.to_string())),
+        });
+        Ok(Box::pin(typed))
     }
 
     /// The transport's live connection state.
@@ -141,5 +270,85 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, CoreError::Remote(_)));
+    }
+
+    // ── CancellationToken + CallOptions tests ─────────────────────────────────
+
+    #[tokio::test]
+    async fn pre_cancelled_token_returns_cancelled_error() {
+        let mock = MockTransport::new();
+        // No handler — if transport is hit we'd get an error, but we shouldn't reach it.
+        let client = Client::builder().connect(mock);
+        let token = CancellationToken::new();
+        token.cancel();
+        let err = client
+            .call_with(
+                Method::new("server.ping").unwrap(),
+                serde_json::Value::Null,
+                CallOptions::new().with_cancel(token),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CoreError::Cancelled), "expected Cancelled, got {err:?}");
+    }
+
+    // Timeout test only runs when tokio-enabled features are present (the timeout
+    // implementation uses `tokio::time::timeout` which requires the tokio runtime).
+    #[cfg(any(feature = "http", feature = "ws", feature = "server-http"))]
+    #[tokio::test]
+    async fn timeout_elapses_returns_timeout_error() {
+        let mock2 = SlowMockTransport::new(std::time::Duration::from_millis(200));
+        let client = Client::builder().connect(mock2);
+        let err = client
+            .call_with(
+                Method::new("server.ping").unwrap(),
+                serde_json::Value::Null,
+                CallOptions::new().with_timeout(std::time::Duration::from_millis(20)),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CoreError::Timeout), "expected Timeout, got {err:?}");
+    }
+
+    /// A transport that sleeps before responding — for timeout tests.
+    #[cfg(any(feature = "http", feature = "ws", feature = "server-http"))]
+    struct SlowMockTransport {
+        delay: std::time::Duration,
+    }
+
+    #[cfg(any(feature = "http", feature = "ws", feature = "server-http"))]
+    impl SlowMockTransport {
+        fn new(delay: std::time::Duration) -> Self {
+            Self { delay }
+        }
+    }
+
+    #[cfg(any(feature = "http", feature = "ws", feature = "server-http"))]
+    #[async_trait::async_trait]
+    impl Requester for SlowMockTransport {
+        async fn request(&self, req: Request) -> Result<Response> {
+            tokio::time::sleep(self.delay).await;
+            Ok(Response {
+                id: req.id.clone(),
+                server_version: ProtoVersion::CURRENT,
+                outcome: Outcome::Ok(serde_json::json!("late")),
+                diagnostics: vec![],
+            })
+        }
+    }
+
+    #[cfg(any(feature = "http", feature = "ws", feature = "server-http"))]
+    #[async_trait::async_trait]
+    impl Subscriber for SlowMockTransport {
+        async fn subscribe(&self, _topic: &Topic) -> Result<EventStream> {
+            Err(CoreError::Transport("no stream".into()))
+        }
+    }
+
+    #[cfg(any(feature = "http", feature = "ws", feature = "server-http"))]
+    impl Connection for SlowMockTransport {
+        fn state(&self) -> ConnectionState {
+            ConnectionState::Connected
+        }
     }
 }

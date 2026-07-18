@@ -7,6 +7,8 @@ use thiserror::Error;
 pub enum CoreError {
     #[error("request timed out")]
     Timeout,
+    #[error("request cancelled")]
+    Cancelled,
     #[error("connection lost")]
     Disconnected,
     #[error("serialization error: {0}")]
