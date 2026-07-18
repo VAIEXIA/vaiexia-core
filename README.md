@@ -108,6 +108,9 @@ let client = Client::builder()
 | Flag | Effect |
 |---|---|
 | `mock` | Exposes `vaiexia_core::transport::mock::MockTransport` to external crates. |
+| `http` | `HttpTransport` — unary request/response over HTTP `POST /rpc`. |
+| `ws` | `WsTransport` — event subscriptions over WebSocket (reconnect + heartbeat). |
+| `server-http` | `serve()` — run a `Service` over HTTP + WebSocket via an axum listener. |
 
 `MockTransport` is also available to code inside this crate via `#[cfg(test)]` without
 enabling the feature.
@@ -126,11 +129,31 @@ cargo test --features mock
 
 ---
 
-## Transport roadmap
+## Transports
 
-Real `HttpTransport` and `WsTransport` backends arrive in a later release (Plan 2).
-The L1 trait surface (`Requester`, `Subscriber`, `Connection`) is stable so that code
-written against it today will work with both the mock and real backends without changes.
+Concrete network transports are provided behind cargo features:
+
+- **`HttpTransport`** (`http`) — unary request/response over HTTP `POST /rpc` (JSON,
+  HTTP/1.1→2). Implements `Requester`.
+- **`WsTransport`** (`ws`) — event subscriptions over a WebSocket with automatic
+  reconnect (exponential backoff), heartbeat liveness, transparent re-subscribe after a
+  drop, and `seq`-based dedup. Implements `Subscriber` + `Connection`.
+- **`serve()`** (`server-http`) — run a `Service` over HTTP + WebSocket from one axum
+  listener; `ServeHandle::shutdown()` force-closes connections so clients reconnect.
+
+```rust
+// server
+let handle = vaiexia_core::server::serve(service, "127.0.0.1:8080").await?;
+// client — unary over HTTP
+let resp = HttpTransport::new(format!("http://{}", handle.addr())).request(req).await?;
+// client — event stream over WebSocket
+let mut logs = WsTransport::connect(format!("ws://{}/ws", handle.addr())).await?
+    .subscribe(&Topic::new("server.logs")).await?;
+```
+
+The L1 trait surface (`Requester`, `Subscriber`, `Connection`) is stable, so a future
+custom TCP/QUIC transport — and the wasm/fetch backend — slot in without touching
+consumers. Wasm support arrives in a later release (Plan 3).
 
 ---
 

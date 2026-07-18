@@ -11,4 +11,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test --locked
       - run: cargo test --locked --features mock
-      - run: cargo build --release --locked
+      - run: cargo test --locked --features "http ws server-http"
+      - run: cargo build --release --locked --features "http ws server-http"
