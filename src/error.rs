@@ -17,6 +17,8 @@ pub enum CoreError {
     NoRoute(Method),
     #[error("authentication failed: {0}")]
     Auth(Diagnostic),
+    #[error("remote error: {0}")]
+    Remote(Diagnostic),
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
