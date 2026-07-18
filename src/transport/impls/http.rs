@@ -92,8 +92,14 @@ impl HttpTransport {
 impl Requester for HttpTransport {
     async fn request(&self, req: Request) -> Result<Response> {
         let url = format!("{}/rpc", self.base.trim_end_matches('/'));
+        #[cfg(feature = "tracing")]
+        tracing::debug!(%url, "http request");
         let resp = self.client.post(&url).json(&req).send().await
-            .map_err(|e| if e.is_timeout() { CoreError::Timeout } else { CoreError::Transport(e.to_string()) })?;
+            .map_err(|e| {
+                #[cfg(feature = "tracing")]
+                tracing::warn!(%url, error = %e, "http request failed");
+                if e.is_timeout() { CoreError::Timeout } else { CoreError::Transport(e.to_string()) }
+            })?;
         if !resp.status().is_success() {
             return Err(CoreError::Transport(format!("http {}", resp.status())));
         }

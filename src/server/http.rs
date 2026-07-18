@@ -71,6 +71,12 @@ pub async fn serve(service: Arc<Service>, addr: &str) -> crate::error::Result<Se
 }
 
 async fn rpc(State(state): State<AppState>, Json(req): Json<Request>) -> Json<Response> {
+    #[cfg(feature = "tracing")]
+    {
+        let method = req.method.as_str().to_owned();
+        let id = req.id.as_str().to_owned();
+        tracing::debug!(method = %method, id = %id, "rpc");
+    }
     Json(state.svc.handle(req).await)
 }
 

@@ -148,6 +148,8 @@ async fn run_supervised(
         // ── reconnect with backoff ────────────────────────────────────────────
         attempt = attempt.saturating_add(1);
         *shared.state.lock().unwrap() = ConnectionState::Reconnecting { attempt };
+        #[cfg(feature = "tracing")]
+        tracing::info!(attempt, "ws reconnecting");
         tokio::time::sleep(shared.backoff.delay(attempt)).await;
 
         if outbound.is_closed() {
