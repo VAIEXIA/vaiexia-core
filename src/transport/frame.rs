@@ -45,6 +45,18 @@ mod tests {
     }
 
     #[test]
+    fn unsubscribe_frame_roundtrips() {
+        let f = Frame::Unsubscribe { topic: Topic::new("server.logs") };
+        let s = serde_json::to_string(&f).unwrap();
+        let back: Frame = serde_json::from_str(&s).unwrap();
+        assert!(matches!(back, Frame::Unsubscribe { .. }));
+        // verify the topic survives
+        if let Frame::Unsubscribe { topic } = back {
+            assert_eq!(topic.as_str(), "server.logs");
+        }
+    }
+
+    #[test]
     fn ping_pong_roundtrips() {
         let ping = Frame::Ping;
         let s = serde_json::to_string(&ping).unwrap();
