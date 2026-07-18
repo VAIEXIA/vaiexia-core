@@ -3,6 +3,7 @@
 
 use crate::error::{CoreError, Result};
 use crate::protocol::{Request, Response, ServerHello, Topic};
+use crate::transport::proxy::{ProxyConfig, ProxyKind};
 use crate::transport::{ConnectionState, Connection, EventStream, Requester, Subscriber};
 use async_trait::async_trait;
 use std::time::Duration;
@@ -13,7 +14,7 @@ use std::time::Duration;
 pub struct HttpTransportBuilder {
     base: String,
     timeout: Option<Duration>,
-    proxy: Option<String>,
+    proxy: Option<ProxyConfig>,
 }
 
 impl HttpTransportBuilder {
@@ -27,8 +28,12 @@ impl HttpTransportBuilder {
         self
     }
 
-    pub fn proxy(mut self, proxy: impl Into<String>) -> Self {
-        self.proxy = Some(proxy.into());
+    /// Configure a proxy using a typed [`ProxyConfig`].
+    ///
+    /// - `ProxyKind::Socks5` → `socks5://<addr>` (with optional user/pass)
+    /// - `ProxyKind::HttpConnect` → `http://<addr>` (with optional user/pass)
+    pub fn proxy(mut self, proxy: ProxyConfig) -> Self {
+        self.proxy = Some(proxy);
         self
     }
 
@@ -39,15 +44,27 @@ impl HttpTransportBuilder {
         if let Some(t) = self.timeout {
             cb = cb.timeout(t);
         }
-        if let Some(url) = self.proxy {
-            let p = reqwest::Proxy::all(&url)
-                .map_err(|e| CoreError::Transport(format!("proxy: {e}")))?;
+        if let Some(cfg) = self.proxy {
+            let url = proxy_to_url(&cfg);
+            let mut p = reqwest::Proxy::all(&url)
+                .map_err(|e| CoreError::Transport(format!("proxy url: {e}")))?;
+            if let Some(auth) = &cfg.auth {
+                p = p.basic_auth(&auth.user, &auth.pass);
+            }
             cb = cb.proxy(p);
         }
         let client = cb
             .build()
             .map_err(|e| CoreError::Transport(format!("client build: {e}")))?;
         Ok(HttpTransport { base: self.base, client })
+    }
+}
+
+/// Build a bare proxy URL (no credentials — those go via `reqwest::Proxy::basic_auth`).
+fn proxy_to_url(cfg: &ProxyConfig) -> String {
+    match cfg.kind {
+        ProxyKind::Socks5 => format!("socks5://{}", cfg.addr),
+        ProxyKind::HttpConnect => format!("http://{}", cfg.addr),
     }
 }
 

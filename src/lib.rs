@@ -27,6 +27,7 @@ pub mod prelude {
     pub use crate::error::{CoreError, Result};
     pub use crate::protocol::{Captures, Event, Method, Outcome, Request, RequestId, Response, Seq, ServerHello, Topic, TopicPattern};
     pub use crate::server::Service;
+    pub use crate::transport::proxy::{ProxyAuth, ProxyConfig, ProxyKind};
     pub use crate::transport::{ConnectionState, EventStream, Requester, Subscriber, Transport, TypedEventStream};
     pub use crate::version::{compatibility, Compatibility, ProtoVersion};
 }

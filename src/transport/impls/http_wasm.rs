@@ -4,6 +4,7 @@
 
 use crate::error::{CoreError, Result};
 use crate::protocol::{Request, Response, ServerHello, Topic};
+use crate::transport::proxy::ProxyConfig;
 use crate::transport::{Connection, ConnectionState, EventStream, Requester, Subscriber};
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ pub struct HttpTransportBuilder {
     timeout: Option<Duration>,
     /// Stored but ignored on wasm — the browser controls proxy configuration.
     #[allow(dead_code)]
-    proxy: Option<String>,
+    proxy: Option<ProxyConfig>,
 }
 
 impl HttpTransportBuilder {
@@ -39,8 +40,8 @@ impl HttpTransportBuilder {
 
     /// Accepted for API parity with the native builder; ignored on wasm
     /// (the browser routes requests through its own proxy settings).
-    pub fn proxy(mut self, proxy: impl Into<String>) -> Self {
-        self.proxy = Some(proxy.into());
+    pub fn proxy(mut self, proxy: ProxyConfig) -> Self {
+        self.proxy = Some(proxy);
         self
     }
 
