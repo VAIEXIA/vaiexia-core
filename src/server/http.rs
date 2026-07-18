@@ -4,6 +4,7 @@
 use crate::protocol::{Request, Response};
 use crate::server::Service;
 use crate::transport::frame::Frame;
+use crate::version::ProtoVersion;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::response::IntoResponse;
@@ -52,6 +53,7 @@ pub async fn serve(service: Arc<Service>, addr: &str) -> crate::error::Result<Se
     let app = Router::new()
         .route("/rpc", post(rpc))
         .route("/ws", get(ws_upgrade))
+        .route("/health", get(health))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(addr)
@@ -70,6 +72,16 @@ pub async fn serve(service: Arc<Service>, addr: &str) -> crate::error::Result<Se
 
 async fn rpc(State(state): State<AppState>, Json(req): Json<Request>) -> Json<Response> {
     Json(state.svc.handle(req).await)
+}
+
+#[derive(serde::Serialize)]
+struct HealthBody {
+    status: &'static str,
+    version: ProtoVersion,
+}
+
+async fn health() -> Json<HealthBody> {
+    Json(HealthBody { status: "ok", version: ProtoVersion::CURRENT })
 }
 
 async fn ws_upgrade(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {

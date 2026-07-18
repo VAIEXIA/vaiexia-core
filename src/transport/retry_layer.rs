@@ -181,21 +181,6 @@ mod tests {
     }
 
     /// Non-transient errors (e.g. Serialize) are NOT retried.
-    struct AlwaysSerializeError;
-
-    #[async_trait::async_trait]
-    impl Requester for AlwaysSerializeError {
-        async fn request(&self, _req: Request) -> Result<Response> {
-            Err(CoreError::Serialize("bad json".into()))
-        }
-    }
-
-    impl Connection for AlwaysSerializeError {
-        fn state(&self) -> ConnectionState {
-            ConnectionState::Connected
-        }
-    }
-
     #[tokio::test]
     async fn non_transient_error_not_retried() {
         // We use a wrapper that counts calls via a shared counter

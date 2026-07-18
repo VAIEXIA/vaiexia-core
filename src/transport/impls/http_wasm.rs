@@ -65,6 +65,17 @@ impl HttpTransport {
     pub fn new(base: impl Into<String>) -> Self {
         Self { base: base.into() }
     }
+
+    /// GET `{base}/health`. Returns `Ok(true)` on 2xx, `Ok(false)` on any
+    /// other HTTP status, `Err` on network failure.
+    pub async fn health(&self) -> Result<bool> {
+        let url = format!("{}/health", self.base.trim_end_matches('/'));
+        let resp = gloo_net::http::Request::get(&url)
+            .send()
+            .await
+            .map_err(|e| CoreError::Transport(e.to_string()))?;
+        Ok(resp.ok())
+    }
 }
 
 #[async_trait::async_trait(?Send)]

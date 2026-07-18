@@ -74,6 +74,18 @@ impl HttpTransport {
             .build()
             .expect("HttpTransport::new: client build should never fail without proxy/timeout")
     }
+
+    /// GET `{base}/health`. Returns `Ok(true)` on 2xx, `Ok(false)` on any other
+    /// HTTP status, `Err` on network failure.
+    pub async fn health(&self) -> Result<bool> {
+        let url = format!("{}/health", self.base.trim_end_matches('/'));
+        let resp = self.client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| if e.is_timeout() { CoreError::Timeout } else { CoreError::Transport(e.to_string()) })?;
+        Ok(resp.status().is_success())
+    }
 }
 
 #[async_trait]

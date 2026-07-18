@@ -48,6 +48,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::CoreError;
     use crate::protocol::{Event, Seq, Topic};
     use futures::StreamExt;
 
