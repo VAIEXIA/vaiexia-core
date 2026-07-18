@@ -1,6 +1,7 @@
 //! The WebSocket multiplexing envelope: one socket carries subscribe requests,
 //! events, and liveness pings.
 
+use crate::diagnostic::Diagnostic;
 use crate::protocol::{Event, Topic};
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +15,8 @@ pub enum Frame {
     Unsubscribe { topic: Topic },
     /// server → client: an event on a subscribed topic.
     Event(Event),
+    /// server → client: subscription was denied by the server's auth verifier.
+    SubscribeError { topic: Topic, error: Diagnostic },
     /// either direction: liveness heartbeat.
     Ping,
     Pong,
@@ -22,6 +25,7 @@ pub enum Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostic::{codes, Diagnostic};
     use crate::protocol::{Event, Seq, Topic};
 
     #[test]
@@ -30,6 +34,22 @@ mod tests {
         let s = serde_json::to_string(&f).unwrap();
         let back: Frame = serde_json::from_str(&s).unwrap();
         assert!(matches!(back, Frame::Subscribe { .. }));
+    }
+
+    #[test]
+    fn subscribe_error_frame_roundtrips() {
+        let topic = Topic::new("server.logs");
+        let error = Diagnostic::error(codes::FORBIDDEN, "subscription denied");
+        let f = Frame::SubscribeError { topic: topic.clone(), error: error.clone() };
+        let s = serde_json::to_string(&f).unwrap();
+        let back: Frame = serde_json::from_str(&s).unwrap();
+        match back {
+            Frame::SubscribeError { topic: t, error: e } => {
+                assert_eq!(t.as_str(), "server.logs");
+                assert_eq!(e.code, codes::FORBIDDEN);
+            }
+            other => panic!("expected SubscribeError, got {:?}", other),
+        }
     }
 
     #[test]

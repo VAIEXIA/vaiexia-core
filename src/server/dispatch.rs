@@ -26,6 +26,17 @@ impl Service {
         self.events.lock().unwrap().get(topic)
     }
 
+    /// Check whether the given capability is allowed to subscribe to `topic`.
+    ///
+    /// Delegates to [`Verifier::verify_topic`][crate::auth::Verifier::verify_topic].
+    pub fn verify_topic(
+        &self,
+        capability: Option<&crate::auth::Capability>,
+        topic: &crate::protocol::Topic,
+    ) -> crate::error::Result<crate::auth::Subject> {
+        self.verifier.verify_topic(capability, topic)
+    }
+
     /// Handle a request using this build's CURRENT server version.
     pub async fn handle(&self, req: Request) -> Response {
         self.handle_with_server_version(req, ProtoVersion::CURRENT).await

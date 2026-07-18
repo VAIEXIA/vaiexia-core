@@ -1,12 +1,15 @@
 //! An axum listener that serves a `Service` over HTTP (`POST /rpc`, unary) and
 //! WebSocket (`GET /ws`, event streams).
 
+use crate::auth::Capability;
+use crate::diagnostic::{codes, Diagnostic};
 use crate::protocol::{Request, Response};
 use crate::server::Service;
 use crate::transport::frame::Frame;
 use crate::version::ProtoVersion;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -90,13 +93,37 @@ async fn health() -> Json<HealthBody> {
     Json(HealthBody { status: "ok", version: ProtoVersion::CURRENT })
 }
 
-async fn ws_upgrade(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| ws_conn(socket, state))
+/// Query parameters recognised on the `/ws` upgrade request.
+#[derive(serde::Deserialize, Default)]
+struct WsQuery {
+    cap: Option<String>,
+}
+
+async fn ws_upgrade(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<WsQuery>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    // Extract an optional bearer capability from the upgrade request.
+    // Priority: `Authorization: Bearer <tok>` header, then `?cap=<tok>` query param.
+    let cap: Option<Capability> = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(|tok| Capability::new(tok.to_owned()))
+        .or_else(|| query.cap.map(Capability::new));
+
+    ws.on_upgrade(move |socket| ws_conn(socket, state, cap))
 }
 
 /// WS loop: echoes Ping→Pong, wires Subscribe frames to registered event sources,
 /// forwards broadcast events to the client, and closes promptly on server shutdown.
-async fn ws_conn(socket: WebSocket, state: AppState) {
+///
+/// `cap` is the optional capability extracted from the upgrade request headers or
+/// query parameter; it is checked against each `Subscribe` topic before wiring the
+/// event source.
+async fn ws_conn(socket: WebSocket, state: AppState, cap: Option<Capability>) {
     let (mut sink, mut stream) = socket.split();
 
     // Channel used by subscription forwarder tasks to write to the shared sink.
@@ -130,19 +157,41 @@ async fn ws_conn(socket: WebSocket, state: AppState) {
                                     let _ = write_tx.send(Message::Text(pong.into()));
                                 }
                                 Frame::Subscribe { topic } => {
-                                    if let Some(source) = state.svc.event_source(&topic) {
-                                        let mut rx = source.subscribe();
-                                        let wtx = write_tx.clone();
-                                        let handle = tokio::spawn(async move {
-                                            while let Ok(ev) = rx.recv().await {
-                                                let frame = Frame::Event(ev);
-                                                let txt = crate::transport::frame_text(&frame);
-                                                if wtx.send(Message::Text(txt.into())).is_err() {
-                                                    break;
-                                                }
+                                    // Verify the connect-time capability is allowed to
+                                    // subscribe to this topic BEFORE wiring the source.
+                                    match state.svc.verify_topic(cap.as_ref(), &topic) {
+                                        Err(err) => {
+                                            // Map the auth error to a Diagnostic.
+                                            let diag = match err {
+                                                crate::error::CoreError::Auth(d) => d,
+                                                _ => Diagnostic::error(
+                                                    codes::FORBIDDEN,
+                                                    "subscription denied",
+                                                ),
+                                            };
+                                            let error_frame = Frame::SubscribeError {
+                                                topic,
+                                                error: diag,
+                                            };
+                                            let txt = crate::transport::frame_text(&error_frame);
+                                            let _ = write_tx.send(Message::Text(txt.into()));
+                                        }
+                                        Ok(_subject) => {
+                                            if let Some(source) = state.svc.event_source(&topic) {
+                                                let mut rx = source.subscribe();
+                                                let wtx = write_tx.clone();
+                                                let handle = tokio::spawn(async move {
+                                                    while let Ok(ev) = rx.recv().await {
+                                                        let frame = Frame::Event(ev);
+                                                        let txt = crate::transport::frame_text(&frame);
+                                                        if wtx.send(Message::Text(txt.into())).is_err() {
+                                                            break;
+                                                        }
+                                                    }
+                                                });
+                                                sub_handles.push(handle);
                                             }
-                                        });
-                                        sub_handles.push(handle);
+                                        }
                                     }
                                 }
                                 Frame::Unsubscribe { .. } => {
