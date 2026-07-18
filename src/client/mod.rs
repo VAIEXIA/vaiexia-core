@@ -1,12 +1,14 @@
 mod builder;
 pub mod cancel;
 pub mod call_opts;
+pub mod cap_refresh;
 pub mod interceptor;
 pub mod metrics;
 
 pub use builder::ClientBuilder;
 pub use cancel::CancellationToken;
 pub use call_opts::CallOptions;
+pub use cap_refresh::{CapabilitySource, RefreshOnUnauthorized};
 pub use interceptor::Interceptor;
 pub use metrics::MetricsSink;
 

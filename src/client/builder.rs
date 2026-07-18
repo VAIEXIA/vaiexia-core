@@ -1,4 +1,5 @@
 use crate::auth::Credentials;
+use crate::client::cap_refresh::{CapabilitySource, RefreshOnUnauthorized};
 use crate::client::interceptor::Interceptor;
 use crate::client::metrics::MetricsSink;
 use crate::client::Client;
@@ -34,6 +35,13 @@ impl ClientBuilder {
     /// Attach a [`MetricsSink`] to observe request outcomes and connection events.
     pub fn metrics<M: MetricsSink + 'static>(mut self, m: Arc<M>) -> Self {
         self.metrics = Some(m);
+        self
+    }
+
+    /// Install a [`CapabilitySource`] that automatically refreshes and retries
+    /// on `UNAUTHENTICATED` responses. Adds a `RefreshOnUnauthorized` interceptor.
+    pub fn capability_source<S: CapabilitySource + 'static>(mut self, s: Arc<S>) -> Self {
+        self.interceptors.push(Arc::new(RefreshOnUnauthorized::new(s)));
         self
     }
 
